@@ -40,9 +40,9 @@ INSERT INTO employee_shop (employee_id, shop_id, is_primary) VALUES
   (17, 1, 1);
 
 INSERT INTO user_account (user_id, role_id, employee_id, customer_id, username, password_hash, is_active) VALUES
-  (7, 3, 7, NULL, 'cashier.lupon', 'scrypt$0f88c5303bac229af7bd1a94ccd230a0$3a50933f6749b65192eac40f92cbaa001963256fc46c03a33b22818bb5d2efef7b8578410a6145844873616c54f86b9e10394e22b41be138c998e708646c4067', 1),
-  (12, 4, 12, NULL, 'attendant.lupon', 'scrypt$0f88c5303bac229af7bd1a94ccd230a0$3a50933f6749b65192eac40f92cbaa001963256fc46c03a33b22818bb5d2efef7b8578410a6145844873616c54f86b9e10394e22b41be138c998e708646c4067', 1),
-  (17, 5, 17, NULL, 'driver.lupon', 'scrypt$0f88c5303bac229af7bd1a94ccd230a0$3a50933f6749b65192eac40f92cbaa001963256fc46c03a33b22818bb5d2efef7b8578410a6145844873616c54f86b9e10394e22b41be138c998e708646c4067', 1);
+  (7, 3, 7, NULL, 'cashier.banaybanay', 'scrypt$0f88c5303bac229af7bd1a94ccd230a0$3a50933f6749b65192eac40f92cbaa001963256fc46c03a33b22818bb5d2efef7b8578410a6145844873616c54f86b9e10394e22b41be138c998e708646c4067', 1),
+  (12, 4, 12, NULL, 'attendant.banaybanay', 'scrypt$0f88c5303bac229af7bd1a94ccd230a0$3a50933f6749b65192eac40f92cbaa001963256fc46c03a33b22818bb5d2efef7b8578410a6145844873616c54f86b9e10394e22b41be138c998e708646c4067', 1),
+  (17, 5, 17, NULL, 'driver.banaybanay', 'scrypt$0f88c5303bac229af7bd1a94ccd230a0$3a50933f6749b65192eac40f92cbaa001963256fc46c03a33b22818bb5d2efef7b8578410a6145844873616c54f86b9e10394e22b41be138c998e708646c4067', 1);
 
 INSERT INTO customer (customer_id, name, phone, email, address, notes, is_active) VALUES
   (1, 'Ana Villanueva', '09171001001', 'ana@example.com', 'Poblacion, Banaybanay', NULL, 1),
@@ -132,6 +132,9 @@ INSERT INTO machine_maintenance (machine_id, employee_id, service_date, issue, c
 
 INSERT INTO vehicle (vehicle_id, shop_id, plate_number, vehicle_type, status) VALUES
   (1, 1, 'DAV-1101', 'motorcycle', 'available');
+
+INSERT INTO delivery (order_id, employee_id, vehicle_id, delivery_type, scheduled_at, completed_at, delivery_status, address) VALUES
+  (18, 17, 1, 'dropoff', '2026-12-21 13:00:00', NULL, 'assigned', 'Poblacion, Banaybanay');
 
 INSERT INTO cashier_shift (shift_id, shop_id, employee_id, opened_at, closed_at, opening_cash, counted_cash, status) VALUES
   (1, 1, 7, '2026-12-18 08:00:00', '2026-12-18 18:00:00', 2000.00, 2450.00, 'closed'),

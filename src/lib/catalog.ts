@@ -335,6 +335,7 @@ export async function loadCatalog(
     shopStock,
     appointments,
     bookedSlots,
+    cashierShifts,
   ] = await Promise.all([
     queryRows<RowDataPacket>("SELECT * FROM shop ORDER BY shop_id"),
     queryRows<RowDataPacket>("SELECT * FROM role ORDER BY role_id"),
@@ -371,6 +372,9 @@ export async function loadCatalog(
        FROM appointment
        WHERE status = 'booked' AND scheduled_at >= CURDATE()
        GROUP BY shop_id, DATE_FORMAT(scheduled_at, '%Y-%m-%d %H:%i:00')`,
+    ),
+    queryRows<RowDataPacket>(
+      "SELECT * FROM cashier_shift ORDER BY opened_at DESC, shift_id DESC",
     ),
   ]);
 
@@ -501,5 +505,15 @@ export async function loadCatalog(
       created_at: asText(row.created_at),
     })),
     bookedSlots: mapBookedSlots(bookedSlots),
+    cashierShifts: cashierShifts.map((row) => ({
+      shift_id: asNumber(row.shift_id),
+      shop_id: asNumber(row.shop_id),
+      employee_id: asNumber(row.employee_id),
+      opened_at: asText(row.opened_at),
+      closed_at: row.closed_at ? asText(row.closed_at) : null,
+      opening_cash: asNumber(row.opening_cash),
+      counted_cash: asNullableNumber(row.counted_cash),
+      status: row.status,
+    })),
   };
 }

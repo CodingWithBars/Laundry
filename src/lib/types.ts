@@ -192,6 +192,17 @@ export type BookedSlot = {
   booked: number;
 };
 
+export type CashierShift = {
+  shift_id: number;
+  shop_id: number;
+  employee_id: number;
+  opened_at: string;
+  closed_at: string | null;
+  opening_cash: number;
+  counted_cash: number | null;
+  status: "open" | "closed";
+};
+
 export type SessionUser = {
   user_id: number;
   username: string;

@@ -46,7 +46,7 @@ Database connection defaults live in `.env.local`: host `127.0.0.1`, port `3306`
 3. Open `laundry_shop` → **SQL** tab, then paste and run sections **A–E** from `sql/sample_queries.sql`.
 
 Sample logins (after importing `sql/sample_query_data.sql`):
-- Sample staff password: `FreshFold1` (e.g., `cashier.lupon`, `attendant.lupon`, `driver.lupon`)
+- Sample staff password: `FreshFold1` (e.g., `cashier.banaybanay`, `attendant.banaybanay`, `driver.banaybanay`)
 - Sample customer password: `Customer1` (e.g., `ana.customer`, `carla.customer`, `gina.customer`)
 
 ### Starting from a Clean Empty Database

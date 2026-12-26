@@ -12,6 +12,7 @@ import { useToast } from "@/components/toaster";
 import { dateTime, peso, statusLabel } from "@/lib/format";
 import {
   customerName,
+  employeeName,
   orderAppointment,
   orderBalance,
   orderDropOffAt,
@@ -20,10 +21,10 @@ import {
   visiblePayments,
 } from "@/lib/queries";
 import { useStore } from "@/lib/store";
-import type { PaymentMethod } from "@/lib/types";
+import type { CashierShift, PaymentMethod } from "@/lib/types";
 
 function PaymentsScreen() {
-  const { user, shopId, catalog, orders, takePayment } = useStore();
+  const { user, shopId, catalog, orders, takePayment, closeShift } = useStore();
   const { toast, toastError } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -39,6 +40,8 @@ function PaymentsScreen() {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [referenceNo, setReferenceNo] = useState("");
+  const [closingShift, setClosingShift] = useState<CashierShift | null>(null);
+  const [countedCash, setCountedCash] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -87,6 +90,40 @@ function PaymentsScreen() {
 
   if (!user) return null;
   const canPay = ["admin", "manager", "cashier"].includes(user.role);
+  const openShifts = canPay
+    ? catalog.cashierShifts.filter(
+        (shift) =>
+          shift.status === "open" &&
+          (user.role !== "cashier" || shift.employee_id === user.employee_id),
+      )
+    : [];
+
+  function openCloseShift(shift: CashierShift) {
+    setClosingShift(shift);
+    setCountedCash(String(shift.opening_cash));
+    setError("");
+  }
+
+  async function onCloseShift(event: FormEvent) {
+    event.preventDefault();
+    if (!closingShift) return;
+    setPending(true);
+    setError("");
+    try {
+      await closeShift(closingShift.shift_id, Number(countedCash));
+      toast(`Shift #${closingShift.shift_id} closed and recorded.`);
+      setClosingShift(null);
+    } catch (err) {
+      setError(
+        toastError(
+          err,
+          "We could not close this shift. Check the counted cash and try again.",
+        ),
+      );
+    } finally {
+      setPending(false);
+    }
+  }
 
   function openPayment() {
     const first = unpaidOrders[0];
@@ -140,6 +177,34 @@ function PaymentsScreen() {
           ) : null
         }
       />
+      {openShifts.length > 0 ? (
+        <section className="mb-6 space-y-3">
+          {openShifts.map((shift) => (
+            <div
+              key={shift.shift_id}
+              className="card-shadow flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4"
+            >
+              <div>
+                <p className="text-sm font-medium">
+                  Open cashier shift #{shift.shift_id} ·{" "}
+                  {employeeName(catalog, shift.employee_id)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Opened {dateTime(shift.opened_at)} · Opening cash{" "}
+                  {peso(shift.opening_cash)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openCloseShift(shift)}
+                className="inline-flex h-9 items-center rounded-xl border border-border bg-background px-3 text-sm font-medium"
+              >
+                Close shift
+              </button>
+            </div>
+          ))}
+        </section>
+      ) : null}
       <section className="mb-6">
         <div className="mb-3">
           <h2 className="font-semibold">Ticket payment status</h2>
@@ -401,6 +466,29 @@ function PaymentsScreen() {
             </label>
           </>
         )}
+      </FormDialog>
+      <FormDialog
+        title={
+          closingShift ? `Close shift #${closingShift.shift_id}` : "Close shift"
+        }
+        open={closingShift !== null}
+        pending={pending}
+        error={error}
+        submitLabel="Close shift"
+        onClose={() => setClosingShift(null)}
+        onSubmit={onCloseShift}
+      >
+        <p className="text-sm text-muted-foreground">
+          Enter the final counted cash in the drawer to close this cashier shift.
+        </p>
+        <label className="block text-sm font-medium">
+          Counted cash
+          <input
+            value={countedCash}
+            onChange={(event) => setCountedCash(event.target.value)}
+            className={fieldClass}
+          />
+        </label>
       </FormDialog>
     </div>
   );

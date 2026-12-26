@@ -241,7 +241,7 @@ export default function DashboardPage() {
         title={
           user.role === "admin" || user.role === "manager"
             ? copy.title
-            : `Good morning, ${user.displayName.split(" ")[0]}`
+            : `Welcome back, ${user.displayName.split(" ")[0]}`
         }
         description={copy.description}
         action={

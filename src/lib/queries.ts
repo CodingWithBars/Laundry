@@ -88,8 +88,10 @@ export function visibleOrders(
     rows = rows.filter((order) => order.shop_id === shopId);
   }
   if (user.role === "driver") {
-    rows = rows.filter((order) =>
-      ["ready", "out_for_delivery", "completed"].includes(order.status),
+    rows = rows.filter(
+      (order) =>
+        order.fulfillment_type !== "counter" &&
+        ["ready", "out_for_delivery", "completed"].includes(order.status),
     );
   }
   return rows;

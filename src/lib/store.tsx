@@ -13,6 +13,7 @@ import {
 import {
   bookAppointment,
   cancelAppointment,
+  closeCashierShift,
   createCustomer,
   createCustomerLogin,
   createInventoryItem,
@@ -202,6 +203,7 @@ type StoreValue = {
     method: PaymentMethod;
     referenceNo: string;
   }) => Promise<void>;
+  closeShift: (shiftId: number, countedCash: number) => Promise<void>;
 };
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -476,6 +478,9 @@ export function StoreProvider({
       },
       async takePayment(input) {
         await apply(await recordPayment(input));
+      },
+      async closeShift(shiftId, countedCash) {
+        await apply(await closeCashierShift({ shiftId, countedCash }));
       },
     };
   }, [appMode, user, hasAccounts, theme, shopId, catalog, dbError]);

@@ -113,6 +113,24 @@ JOIN laundry_order o ON o.order_id = osl.order_id
 JOIN employee e ON e.employee_id = osl.employee_id
 ORDER BY o.order_no, osl.changed_at;
 
+-- B6. Driver delivery assignments with order and vehicle details
+SELECT
+  d.delivery_id,
+  o.order_no,
+  o.status AS order_status,
+  d.delivery_type,
+  d.delivery_status,
+  e.name AS driver,
+  v.plate_number,
+  d.address,
+  d.scheduled_at,
+  d.completed_at
+FROM delivery d
+JOIN laundry_order o ON o.order_id = d.order_id
+LEFT JOIN employee e ON e.employee_id = d.employee_id
+LEFT JOIN vehicle v ON v.vehicle_id = d.vehicle_id
+ORDER BY d.scheduled_at DESC;
+
 -- =====================================================================
 -- SECTION C: MULTI-ROLE ACCOUNTS & PERMISSIONS
 -- =====================================================================
@@ -137,8 +155,19 @@ ORDER BY account_type DESC, r.role_name, ua.username;
 -- C2. Effective permissions for a specific staff login (view: v_role_permission)
 SELECT username, role_name, permission_code
 FROM v_role_permission
-WHERE username = 'cashier.lupon'
+WHERE username = 'cashier.banaybanay'
 ORDER BY permission_code;
+
+-- C2b. Full role-permission summary across all 6 roles
+SELECT
+  r.role_name,
+  COUNT(rp.permission_id) AS permission_count,
+  GROUP_CONCAT(p.permission_code ORDER BY p.permission_code SEPARATOR ', ') AS permissions
+FROM role r
+LEFT JOIN role_permission rp ON rp.role_id = r.role_id
+LEFT JOIN permission p ON p.permission_id = rp.permission_id
+GROUP BY r.role_id, r.role_name
+ORDER BY r.role_id;
 
 -- C3. Staff directory and assigned shop
 SELECT e.name, e.position, s.shop_code, u.username

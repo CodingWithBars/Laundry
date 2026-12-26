@@ -350,6 +350,14 @@ export async function createShop(input: {
          )`,
       [shopId, shopId],
     );
+    await writeAuditLog(connection, {
+      userId: actor.user_id,
+      shopId,
+      action: "shop.create",
+      tableName: "shop",
+      rowId: shopId,
+      detail: `Created shop ${input.shopCode.trim()} (${input.shopName.trim()})`,
+    });
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -397,6 +405,14 @@ export async function updateShop(input: {
         input.shopId,
       ],
     );
+    await writeAuditLog(null, {
+      userId: actor.user_id,
+      shopId: input.shopId,
+      action: "shop.update",
+      tableName: "shop",
+      rowId: input.shopId,
+      detail: `Updated shop ${input.shopCode.trim()} (${input.shopName.trim()})`,
+    });
   } catch (error) {
     failDuplicate(error, "That shop code is already in use.");
   }
@@ -413,7 +429,7 @@ export async function createCustomer(input: {
   assertLocalMode();
   const actor = await requireRole(["admin", "manager", "cashier"]);
   try {
-    await executeSql(
+    const result = await executeSql(
       `INSERT INTO customer (name, phone, email, address, notes, is_active)
        VALUES (?, ?, ?, ?, ?, 1)`,
       [
@@ -424,6 +440,14 @@ export async function createCustomer(input: {
         optionalText(input.notes),
       ],
     );
+    await writeAuditLog(null, {
+      userId: actor.user_id,
+      shopId: actor.shop_ids[0] ?? null,
+      action: "customer.create",
+      tableName: "customer",
+      rowId: result.insertId,
+      detail: `Created customer ${input.name.trim()}`,
+    });
   } catch (error) {
     failDuplicate(error, "That phone number is already on file.");
   }
@@ -456,6 +480,14 @@ export async function updateCustomer(input: {
         input.customerId,
       ],
     );
+    await writeAuditLog(null, {
+      userId: actor.user_id,
+      shopId: actor.shop_ids[0] ?? null,
+      action: "customer.update",
+      tableName: "customer",
+      rowId: input.customerId,
+      detail: `Updated customer ${input.name.trim()}`,
+    });
   } catch (error) {
     failDuplicate(error, "That phone number is already on file.");
   }
@@ -499,6 +531,14 @@ export async function createService(input: {
         [shopId, serviceId, unitPrice, unitPrice > 0 ? 1 : 0],
       );
     }
+    await writeAuditLog(connection, {
+      userId: actor.user_id,
+      shopId: actor.shop_ids[0] ?? null,
+      action: "service.create",
+      tableName: "service",
+      rowId: serviceId,
+      detail: `Created service ${serviceName}`,
+    });
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -544,6 +584,14 @@ export async function updateService(input: {
         [price.shopId, input.serviceId, unitPrice, unitPrice > 0 ? 1 : 0],
       );
     }
+    await writeAuditLog(connection, {
+      userId: actor.user_id,
+      shopId: actor.shop_ids[0] ?? null,
+      action: "service.update",
+      tableName: "service",
+      rowId: input.serviceId,
+      detail: `Updated service ${input.serviceName.trim()}`,
+    });
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -594,11 +642,20 @@ export async function createStaffUser(input: {
         [employeeId, assignedShopId, index === 0 ? 1 : 0],
       );
     }
-    await connection.query(
+    const [userResult] = await connection.query(
       `INSERT INTO user_account (role_id, employee_id, customer_id, username, password_hash, is_active)
        VALUES (?, ?, NULL, ?, ?, 1)`,
       [roleId, employeeId, requiredText(input.username, "Username"), passwordHash],
     );
+    const createdUserId = Number((userResult as { insertId: number }).insertId);
+    await writeAuditLog(connection, {
+      userId: actor.user_id,
+      shopId,
+      action: "user.create_staff",
+      tableName: "user_account",
+      rowId: createdUserId,
+      detail: `Created ${input.role} login ${input.username.trim()}`,
+    });
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -631,7 +688,7 @@ export async function createCustomerLogin(input: {
   if (existing[0]) throw new Error("That customer already has a login.");
 
   try {
-    await executeSql(
+    const result = await executeSql(
       `INSERT INTO user_account (role_id, employee_id, customer_id, username, password_hash, is_active)
        VALUES (?, NULL, ?, ?, ?, 1)`,
       [
@@ -641,6 +698,14 @@ export async function createCustomerLogin(input: {
         await hashPassword(input.password),
       ],
     );
+    await writeAuditLog(null, {
+      userId: actor.user_id,
+      shopId: actor.shop_ids[0] ?? null,
+      action: "user.create_customer",
+      tableName: "user_account",
+      rowId: result.insertId,
+      detail: `Created customer login ${input.username.trim()} for customer #${input.customerId}`,
+    });
   } catch (error) {
     failDuplicate(error, "That username is already taken.");
   }
@@ -965,37 +1030,174 @@ export async function updateOrderStatus(input: {
   ]);
   if (!session.employee_id) throw new Error("Only staff can update orders.");
 
-  const orders = await queryRows<RowDataPacket>(
-    "SELECT order_id, shop_id, status FROM laundry_order WHERE order_id = ?",
-    [input.orderId],
-  );
-  const order = orders[0];
-  if (!order) throw new Error("Order not found.");
-  requireShopAccess(session, Number(order.shop_id));
-
   const allowed = statusesForRole(session.role);
   if (!allowed.includes(input.status)) {
     throw new Error("This role cannot set that order status.");
   }
-  const current = String(order.status) as OrderStatus;
-  if (session.role === "driver" && !["ready", "out_for_delivery", "completed"].includes(current)) {
-    throw new Error("Drivers can update delivery tickets only.");
-  }
-  if (
-    session.role === "attendant" &&
-    !["received", "washing", "drying", "folding", "ready"].includes(current)
-  ) {
-    throw new Error("Attendants can update wash, dry, fold, and ready tickets only.");
+
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const [orders] = await connection.query<RowDataPacket[]>(
+      `SELECT o.order_id, o.order_no, o.shop_id, o.customer_id, o.fulfillment_type, o.status, c.address AS customer_address
+       FROM laundry_order o
+       JOIN customer c ON c.customer_id = o.customer_id
+       WHERE o.order_id = ? FOR UPDATE`,
+      [input.orderId],
+    );
+    const order = orders[0];
+    if (!order) throw new Error("Order not found.");
+    requireShopAccess(session, Number(order.shop_id));
+
+    const current = String(order.status) as OrderStatus;
+    const fulfillmentType = String(order.fulfillment_type) as FulfillmentType;
+    if (session.role === "driver") {
+      if (fulfillmentType === "counter") {
+        throw new Error("Drivers can update pickup or delivery tickets only.");
+      }
+      if (!["ready", "out_for_delivery", "completed"].includes(current)) {
+        throw new Error("Drivers can update delivery tickets only.");
+      }
+    }
+    if (
+      session.role === "attendant" &&
+      !["received", "washing", "drying", "folding", "ready"].includes(current)
+    ) {
+      throw new Error(
+        "Attendants can update wash, dry, fold, and ready tickets only.",
+      );
+    }
+
+    await connection.query(
+      "UPDATE laundry_order SET status = ? WHERE order_id = ?",
+      [input.status, input.orderId],
+    );
+    await connection.query(
+      "INSERT INTO order_status_log (order_id, employee_id, status, changed_at) VALUES (?, ?, ?, NOW())",
+      [input.orderId, session.employee_id, input.status],
+    );
+
+    if (
+      fulfillmentType !== "counter" &&
+      (input.status === "out_for_delivery" || input.status === "completed")
+    ) {
+      const deliveryStatus =
+        input.status === "completed" ? "completed" : "assigned";
+      const [existingDelivery] = await connection.query<RowDataPacket[]>(
+        "SELECT delivery_id FROM delivery WHERE order_id = ? ORDER BY delivery_id DESC LIMIT 1",
+        [input.orderId],
+      );
+      if (existingDelivery[0]) {
+        await connection.query(
+          `UPDATE delivery
+           SET employee_id = ?, delivery_status = ?,
+               completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, NOW()) ELSE completed_at END
+           WHERE delivery_id = ?`,
+          [
+            session.employee_id,
+            deliveryStatus,
+            deliveryStatus,
+            existingDelivery[0].delivery_id,
+          ],
+        );
+      } else {
+        const [vehicles] = await connection.query<RowDataPacket[]>(
+          "SELECT vehicle_id FROM vehicle WHERE shop_id = ? AND status = 'available' ORDER BY vehicle_id LIMIT 1",
+          [order.shop_id],
+        );
+        const vehicleId = vehicles[0] ? Number(vehicles[0].vehicle_id) : null;
+        const deliveryType =
+          fulfillmentType === "pickup" ? "pickup" : "dropoff";
+        const address = String(order.customer_address || "Shop delivery");
+        await connection.query(
+          `INSERT INTO delivery
+             (order_id, employee_id, vehicle_id, delivery_type, scheduled_at, completed_at, delivery_status, address)
+           VALUES (?, ?, ?, ?, NOW(), ${deliveryStatus === "completed" ? "NOW()" : "NULL"}, ?, ?)`,
+          [
+            input.orderId,
+            session.employee_id,
+            vehicleId,
+            deliveryType,
+            deliveryStatus,
+            address,
+          ],
+        );
+      }
+    }
+
+    await writeAuditLog(connection, {
+      userId: session.user_id,
+      shopId: Number(order.shop_id),
+      action: "order.update_status",
+      tableName: "laundry_order",
+      rowId: input.orderId,
+      detail: `Order ${String(order.order_no)} status ${current} -> ${input.status}`,
+    });
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    if (error instanceof Error && !("code" in error)) throw error;
+    failDuplicate(error, "We could not update this order status.");
+  } finally {
+    connection.release();
   }
 
-  await executeSql("UPDATE laundry_order SET status = ? WHERE order_id = ?", [
-    input.status,
-    input.orderId,
-  ]);
-  await executeSql(
-    "INSERT INTO order_status_log (order_id, employee_id, status, changed_at) VALUES (?, ?, ?, NOW())",
-    [input.orderId, session.employee_id, input.status],
-  );
+  return catalogAfterWrite(session);
+}
+
+export async function closeCashierShift(input: {
+  shiftId: number;
+  countedCash: number;
+}) {
+  assertLocalMode();
+  const session = await requireRole(["admin", "manager", "cashier"]);
+  if (Number.isNaN(input.countedCash) || input.countedCash < 0) {
+    throw new Error("Counted cash cannot be negative.");
+  }
+
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.query<RowDataPacket[]>(
+      "SELECT shift_id, shop_id, employee_id, status FROM cashier_shift WHERE shift_id = ? FOR UPDATE",
+      [input.shiftId],
+    );
+    const shift = rows[0];
+    if (!shift) throw new Error("Cashier shift not found.");
+    requireShopAccess(session, Number(shift.shop_id));
+    if (String(shift.status) !== "open") {
+      throw new Error("This cashier shift is already closed.");
+    }
+    if (
+      session.role === "cashier" &&
+      session.employee_id !== Number(shift.employee_id)
+    ) {
+      throw new Error("Cashiers can close only their own shift.");
+    }
+
+    await connection.query(
+      `UPDATE cashier_shift
+       SET counted_cash = ?, closed_at = NOW(), status = 'closed'
+       WHERE shift_id = ?`,
+      [Number(input.countedCash.toFixed(2)), input.shiftId],
+    );
+    await writeAuditLog(connection, {
+      userId: session.user_id,
+      shopId: Number(shift.shop_id),
+      action: "shift.close",
+      tableName: "cashier_shift",
+      rowId: input.shiftId,
+      detail: `Closed shift #${input.shiftId} with counted cash ${input.countedCash.toFixed(2)}`,
+    });
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    if (error instanceof Error && !("code" in error)) throw error;
+    failDuplicate(error, "Could not close this shift.");
+  } finally {
+    connection.release();
+  }
+
   return catalogAfterWrite(session);
 }
 
@@ -1206,7 +1408,7 @@ export async function bookAppointment(input: {
       "SELECT COALESCE(MAX(appointment_id), 0) AS max_id FROM appointment",
     );
     const appointmentNo = `APT-${1000 + Number(maxRows[0]?.max_id ?? 0) + 1}`;
-    await connection.query(
+    const [aptResult] = await connection.query(
       `INSERT INTO appointment (
          appointment_no, shop_id, customer_id, service_id, scheduled_at,
          quantity, notes, status
@@ -1221,6 +1423,15 @@ export async function bookAppointment(input: {
         optionalText(input.notes),
       ],
     );
+    const aptId = Number((aptResult as { insertId: number }).insertId);
+    await writeAuditLog(connection, {
+      userId: session.user_id,
+      shopId,
+      action: "appointment.book",
+      tableName: "appointment",
+      rowId: aptId,
+      detail: `Booked ${appointmentNo} for ${scheduledAt}`,
+    });
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -1262,6 +1473,14 @@ export async function cancelAppointment(input: {
     "UPDATE appointment SET status = 'cancelled' WHERE appointment_id = ?",
     [input.appointmentId],
   );
+  await writeAuditLog(null, {
+    userId: session.user_id,
+    shopId: Number(appointment.shop_id),
+    action: "appointment.cancel",
+    tableName: "appointment",
+    rowId: input.appointmentId,
+    detail: `Cancelled appointment #${input.appointmentId}`,
+  });
   return catalogAfterWrite(session);
 }
 
@@ -1289,6 +1508,14 @@ export async function markAppointmentNoShow(input: {
     "UPDATE appointment SET status = 'no_show' WHERE appointment_id = ?",
     [input.appointmentId],
   );
+  await writeAuditLog(null, {
+    userId: session.user_id,
+    shopId: Number(appointment.shop_id),
+    action: "appointment.no_show",
+    tableName: "appointment",
+    rowId: input.appointmentId,
+    detail: `Marked appointment #${input.appointmentId} as no-show`,
+  });
   return catalogAfterWrite(session);
 }
 

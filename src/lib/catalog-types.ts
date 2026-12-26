@@ -1,6 +1,7 @@
 import type {
   Appointment,
   BookedSlot,
+  CashierShift,
   Customer,
   Employee,
   EmployeeShop,
@@ -36,6 +37,7 @@ export type Catalog = {
   shopStock: ShopStock[];
   appointments: Appointment[];
   bookedSlots: BookedSlot[];
+  cashierShifts: CashierShift[];
 };
 
 export function emptyCatalog(): Catalog {
@@ -57,5 +59,6 @@ export function emptyCatalog(): Catalog {
     shopStock: [],
     appointments: [],
     bookedSlots: [],
+    cashierShifts: [],
   };
 }
