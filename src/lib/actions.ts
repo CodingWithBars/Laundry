@@ -176,9 +176,11 @@ export async function loginWithDatabase(
   password: string,
   audience?: "customer" | "staff",
 ) {
+  const cleanUsername = username.trim();
+  if (!cleanUsername || !password) return null;
   const rows = await queryRows<RowDataPacket>(
     "SELECT user_id, password_hash, is_active FROM user_account WHERE username = ?",
-    [username],
+    [cleanUsername],
   );
   const account = rows[0];
   if (!account || !asBool(account.is_active)) return null;
@@ -209,6 +211,87 @@ export async function logoutSession(): Promise<Catalog> {
   await clearSessionCookie();
   revalidatePath("/", "layout");
   return loadCatalog(null);
+}
+
+export async function registerCustomerAccount(input: {
+  name: string;
+  phone: string;
+  email?: string;
+  address: string;
+  username: string;
+  password: string;
+}) {
+  const name = requiredText(input.name, "Full name");
+  const phone = requiredPhone(input.phone);
+  const email = optionalText(input.email);
+  const address = requiredText(input.address, "Pickup / delivery address");
+  const username = requiredText(input.username, "Username");
+  if (input.password.trim().length < 6) {
+    throw new Error("Password must be at least 6 characters.");
+  }
+
+  const passwordHash = await hashPassword(input.password);
+  const roleId = await roleIdFor("customer");
+  const connection = await getPool().getConnection();
+  let userId = 0;
+
+  try {
+    await connection.beginTransaction();
+    const [existingPhone] = await connection.query<RowDataPacket[]>(
+      "SELECT customer_id FROM customer WHERE phone = ? LIMIT 1",
+      [phone],
+    );
+    if (existingPhone[0]) {
+      throw new Error("That phone number is already registered. Sign in instead.");
+    }
+    const [existingUser] = await connection.query<RowDataPacket[]>(
+      "SELECT user_id FROM user_account WHERE LOWER(username) = LOWER(?) LIMIT 1",
+      [username],
+    );
+    if (existingUser[0]) {
+      throw new Error("That username is already taken. Choose another one.");
+    }
+
+    const [customerResult] = await connection.query(
+      `INSERT INTO customer (name, phone, email, address, notes, is_active)
+       VALUES (?, ?, ?, ?, 'Self-registered online', 1)`,
+      [name, phone, email, address],
+    );
+    const customerId = Number((customerResult as { insertId: number }).insertId);
+
+    const [userResult] = await connection.query(
+      `INSERT INTO user_account (role_id, employee_id, customer_id, username, password_hash, is_active)
+       VALUES (?, NULL, ?, ?, ?, 1)`,
+      [roleId, customerId, username, passwordHash],
+    );
+    userId = Number((userResult as { insertId: number }).insertId);
+
+    const [shops] = await connection.query<RowDataPacket[]>(
+      "SELECT shop_id FROM shop WHERE is_active = 1 ORDER BY shop_id LIMIT 1",
+    );
+    const shopId = shops[0] ? Number(shops[0].shop_id) : null;
+
+    await writeAuditLog(connection, {
+      userId,
+      shopId,
+      action: "customer.register",
+      tableName: "user_account",
+      rowId: userId,
+      detail: `Customer ${username} (${name}) registered online`,
+    });
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    if (error instanceof Error && !("code" in error)) throw error;
+    failDuplicate(error, "That username or phone number is already registered.");
+  } finally {
+    connection.release();
+  }
+
+  const session = await loadSessionByUserId(userId);
+  if (!session) throw new Error("Could not sign in after registration.");
+  await setSessionCookie(session.user_id);
+  return { session, catalog: await catalogAfterWrite(session) };
 }
 
 export async function setupFirstAdmin(input: {
@@ -1055,8 +1138,11 @@ export async function updateOrderStatus(input: {
       if (fulfillmentType === "counter") {
         throw new Error("Drivers can update pickup or delivery tickets only.");
       }
-      if (!["ready", "out_for_delivery", "completed"].includes(current)) {
-        throw new Error("Drivers can update delivery tickets only.");
+      const canHandleCurrent =
+        (fulfillmentType === "pickup" && current === "received") ||
+        ["ready", "out_for_delivery", "completed"].includes(current);
+      if (!canHandleCurrent) {
+        throw new Error("Drivers can update pickup and delivery tickets only.");
       }
     }
     if (

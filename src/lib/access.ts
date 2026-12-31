@@ -51,7 +51,9 @@ export function canOpenSystem(role: RoleName, systemId: SystemId) {
 }
 
 export function statusesForRole(role: RoleName): OrderStatus[] {
-  if (role === "driver") return ["ready", "out_for_delivery", "completed"];
+  if (role === "driver") {
+    return ["received", "ready", "out_for_delivery", "completed"];
+  }
   if (role === "attendant") {
     return ["received", "washing", "drying", "folding", "ready"];
   }

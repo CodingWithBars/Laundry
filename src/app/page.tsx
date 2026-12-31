@@ -17,9 +17,9 @@ const HOW_IT_WORKS = [
   },
   {
     step: "2",
-    title: "Sign in with your account",
+    title: "Register or sign in online",
     detail:
-      "Customer logins are created by FreshFold staff during your store visit.",
+      "Create a customer account from home for pickup, delivery, or shop drop-off.",
   },
   {
     step: "3",
@@ -65,6 +65,12 @@ export default function LandingPage() {
               </Link>
             ) : (
               <>
+                <Link
+                  href="/register"
+                  className="inline-flex h-10 items-center rounded-xl border border-border bg-card px-3 text-sm font-medium sm:px-4"
+                >
+                  Register
+                </Link>
                 <Link
                   href="/login"
                   className={`inline-flex h-10 items-center rounded-xl px-3 text-sm font-medium sm:px-4 ${

@@ -18,6 +18,13 @@ export function customerName(catalog: Catalog, customerId: number) {
   );
 }
 
+export function customerById(catalog: Catalog, customerId: number) {
+  return (
+    catalog.customers.find((customer) => customer.customer_id === customerId) ??
+    null
+  );
+}
+
 export function employeeName(catalog: Catalog, employeeId: number) {
   return (
     catalog.employees.find((employee) => employee.employee_id === employeeId)
@@ -88,11 +95,13 @@ export function visibleOrders(
     rows = rows.filter((order) => order.shop_id === shopId);
   }
   if (user.role === "driver") {
-    rows = rows.filter(
-      (order) =>
-        order.fulfillment_type !== "counter" &&
-        ["ready", "out_for_delivery", "completed"].includes(order.status),
-    );
+    rows = rows.filter((order) => {
+      if (order.fulfillment_type === "counter") return false;
+      if (order.fulfillment_type === "pickup" && order.status === "received") {
+        return true;
+      }
+      return ["ready", "out_for_delivery", "completed"].includes(order.status);
+    });
   }
   return rows;
 }

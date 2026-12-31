@@ -9,15 +9,18 @@ import {
   ClipboardList,
   PackageCheck,
   Sparkles,
+  Truck,
   Users,
   Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
+import { useToast } from "@/components/toaster";
 import { systemHref, systemsForRole } from "@/lib/access";
 import { dateTime, isToday, peso } from "@/lib/format";
 import {
   currentShop,
+  customerById,
   customerName,
   lowStockRows,
   orderBalance,
@@ -28,7 +31,7 @@ import {
 } from "@/lib/queries";
 import { serviceIsAvailable, visibleAppointments } from "@/lib/appointments";
 import { useStore } from "@/lib/store";
-import type { RoleName } from "@/lib/types";
+import type { OrderStatus, RoleName } from "@/lib/types";
 
 function dashboardCopy(role: RoleName) {
   if (role === "admin") {
@@ -58,8 +61,9 @@ function dashboardCopy(role: RoleName) {
   }
   if (role === "driver") {
     return {
-      title: "Delivery dashboard",
-      description: "Ready tickets and bags that are out for delivery.",
+      title: "Pickup & Delivery dashboard",
+      description:
+        "Customer pickup requests, ready delivery bags, and completed trips.",
     };
   }
   return {
@@ -69,7 +73,8 @@ function dashboardCopy(role: RoleName) {
 }
 
 export default function DashboardPage() {
-  const { user, orders, shopId, catalog } = useStore();
+  const { user, orders, shopId, catalog, changeOrderStatus } = useStore();
+  const { toast, toastError } = useToast();
   if (!user) return null;
 
   const rows = visibleOrders(user, orders, shopId);
@@ -80,10 +85,32 @@ export default function DashboardPage() {
   );
   const unpaidTickets = rows.filter((order) => orderBalance(catalog, order) > 0);
   const ready = rows.filter((order) => order.status === "ready");
+  const pickupsWaiting = rows.filter(
+    (order) =>
+      order.fulfillment_type === "pickup" &&
+      (order.status === "received" || order.status === "ready"),
+  );
+  const deliveriesReady = rows.filter(
+    (order) => order.fulfillment_type === "delivery" && order.status === "ready",
+  );
   const processing = rows.filter((order) =>
     ["received", "washing", "drying", "folding"].includes(order.status),
   );
   const delivering = rows.filter((order) => order.status === "out_for_delivery");
+  const driverActiveQueue = [...pickupsWaiting, ...deliveriesReady, ...delivering];
+
+  async function onDriverAdvance(orderId: number, nextStatus: OrderStatus) {
+    try {
+      await changeOrderStatus(orderId, nextStatus);
+      toast(
+        nextStatus === "completed"
+          ? "Trip marked as completed."
+          : "Trip marked as out for delivery.",
+      );
+    } catch (err) {
+      toastError(err, "We could not update this trip. Try again.");
+    }
+  }
   const lowStock = lowStockRows(catalog, shopId);
   const systems = systemsForRole(user.role);
   const copy = dashboardCopy(user.role);
@@ -129,9 +156,15 @@ export default function DashboardPage() {
       : user.role === "driver"
         ? [
             {
-              label: "Ready",
-              value: String(ready.length),
-              hint: "Waiting for a rider",
+              label: "Pickups waiting",
+              value: String(pickupsWaiting.length),
+              hint: "Customer pickup tickets to collect",
+              icon: Truck,
+            },
+            {
+              label: "Deliveries ready",
+              value: String(deliveriesReady.length),
+              hint: "Clean bags ready for drop-off",
               icon: PackageCheck,
             },
             {
@@ -141,16 +174,10 @@ export default function DashboardPage() {
               icon: ClipboardList,
             },
             {
-              label: "Completed",
+              label: "Completed trips",
               value: String(rows.filter((order) => order.status === "completed").length),
-              hint: "Delivery tickets in view",
+              hint: "Finished pickup & delivery tickets",
               icon: Boxes,
-            },
-            {
-              label: "Tickets",
-              value: String(rows.length),
-              hint: "Delivery tickets in view",
-              icon: Users,
             },
           ]
         : user.role === "attendant"
@@ -459,30 +486,66 @@ export default function DashboardPage() {
           </section>
         ) : user.role === "driver" ? (
           <section className="card-shadow rounded-2xl border border-border bg-card p-5">
-            <h2 className="font-semibold">Delivery queue</h2>
+            <h2 className="font-semibold">Pickup &amp; Delivery queue</h2>
             <p className="mb-4 text-sm text-muted-foreground">
-              Ready and out-for-delivery tickets.
+              Active pickup requests and ready delivery bags with customer address &amp; phone.
             </p>
             <div className="space-y-3">
-              {[...ready, ...delivering].length === 0 ? (
-                <p className="text-sm text-muted-foreground">No delivery tickets right now.</p>
+              {driverActiveQueue.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No pickup or delivery tickets right now.
+                </p>
               ) : (
-                [...ready, ...delivering].slice(0, 6).map((order) => (
-                  <div
-                    key={order.order_id}
-                    className="flex items-center justify-between rounded-xl border border-border px-3 py-3"
-                  >
-                    <div>
-                      <Link href={`/orders?ticket=${encodeURIComponent(order.order_no)}`} className="text-sm font-medium text-primary">
-                        {order.order_no}
-                      </Link>
-                      <p className="text-xs text-muted-foreground">
-                        {customerName(catalog, order.customer_id)}
-                      </p>
+                driverActiveQueue.slice(0, 6).map((order) => {
+                  const customer = customerById(catalog, order.customer_id);
+                  const nextStatus: OrderStatus =
+                    order.status === "out_for_delivery"
+                      ? "completed"
+                      : "out_for_delivery";
+                  return (
+                    <div
+                      key={order.order_id}
+                      className="rounded-xl border border-border px-3.5 py-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={`/orders?ticket=${encodeURIComponent(order.order_no)}`}
+                              className="text-sm font-medium text-primary"
+                            >
+                              {order.order_no}
+                            </Link>
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium capitalize text-foreground">
+                              {order.fulfillment_type}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-medium">
+                            {customer?.name ?? "Customer"}
+                            {customer?.phone ? ` · ${customer.phone}` : ""}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {customer?.address || "No address on file"}
+                          </p>
+                        </div>
+                        <StatusBadge value={order.status} />
+                      </div>
+                      <div className="mt-2.5 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => void onDriverAdvance(order.order_id, nextStatus)}
+                          className="rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+                        >
+                          {nextStatus === "completed"
+                            ? "Mark completed"
+                            : order.fulfillment_type === "pickup"
+                              ? "Start pickup"
+                              : "Start delivery"}
+                        </button>
+                      </div>
                     </div>
-                    <StatusBadge value={order.status} />
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

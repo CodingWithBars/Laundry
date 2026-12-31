@@ -28,6 +28,7 @@ import {
   receiveAppointment,
   recordPayment,
   refreshCatalog,
+  registerCustomerAccount,
   resetAccountPassword,
   saveShopStock,
   setAccountActive,
@@ -115,6 +116,14 @@ type StoreValue = {
     username: string;
     password: string;
   }) => Promise<void>;
+  registerCustomer: (input: {
+    name: string;
+    phone: string;
+    email?: string;
+    address: string;
+    username: string;
+    password: string;
+  }) => Promise<SessionUser>;
   logout: () => Promise<void>;
   logoutTarget: () => string;
   setTheme: (theme: Theme) => void;
@@ -307,6 +316,13 @@ export function StoreProvider({
         setUser(result.session);
         setHasAccounts(true);
         await apply(result.catalog);
+      },
+      async registerCustomer(input) {
+        const result = await registerCustomerAccount(input);
+        setUser(result.session);
+        setHasAccounts(true);
+        await apply(result.catalog);
+        return result.session;
       },
       async logout() {
         try {

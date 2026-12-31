@@ -188,8 +188,11 @@ export function LoginForm({ audience }: { audience: "customer" | "staff" }) {
           </p>
           {audience === "customer" ? (
             <p className="mt-3 rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-              Customer accounts are created by FreshFold staff during your store
-              visit. Ask at the counter to set up your login.
+              New to FreshFold?{" "}
+              <Link href="/register" className="font-medium text-primary">
+                Register an account online
+              </Link>{" "}
+              for pickup, delivery, and drop-off booking.
             </p>
           ) : null}
           {dbError ? (
@@ -255,14 +258,20 @@ export function LoginForm({ audience }: { audience: "customer" | "staff" }) {
               Back to services
             </Link>
             {audience === "customer" ? (
-              !isCustomerOnly ? (
-                <>
-                  {" · "}
-                  <Link href="/staff" className="text-primary">
-                    Staff sign in
-                  </Link>
-                </>
-              ) : null
+              <>
+                {" · "}
+                <Link href="/register" className="text-primary">
+                  Register
+                </Link>
+                {!isCustomerOnly ? (
+                  <>
+                    {" · "}
+                    <Link href="/staff" className="text-primary">
+                      Staff sign in
+                    </Link>
+                  </>
+                ) : null}
+              </>
             ) : (
               <>
                 {" · "}

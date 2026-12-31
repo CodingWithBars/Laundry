@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { useToast } from "@/components/toaster";
 import { dateTime, peso, statusLabel } from "@/lib/format";
 import {
+  customerById,
   customerName,
   orderAppointment,
   orderBalance,
@@ -172,7 +173,7 @@ function OrdersScreen() {
           isCustomer
             ? "Your tickets, wash progress, drop-off times, and paid or unpaid balances."
             : user.role === "driver"
-              ? "Ready and out-for-delivery tickets."
+              ? "Pickup and delivery tickets with customer addresses and contact numbers."
               : user.role === "attendant"
                 ? "Received drop-offs appear here with the booked time and paid or unpaid status."
                 : "Received drop-offs appear here with status received, the booked drop-off time, and paid or unpaid status."
@@ -311,10 +312,18 @@ function OrdersScreen() {
                   <tbody>
                     {rows.map((order) => {
                       const appointment = orderAppointment(catalog, order.order_id);
+                      const customer = customerById(catalog, order.customer_id);
                       return (
                         <tr key={order.order_id} className="border-t border-border">
                           <td className="px-4 py-3 font-medium">
-                            {order.order_no}
+                            <div className="flex items-center gap-2">
+                              <span>{order.order_no}</span>
+                              {order.fulfillment_type !== "counter" ? (
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium capitalize text-foreground">
+                                  {order.fulfillment_type}
+                                </span>
+                              ) : null}
+                            </div>
                             {appointment ? (
                               <span className="mt-1 block text-xs font-normal text-muted-foreground">
                                 {appointment.appointment_no}
@@ -322,7 +331,13 @@ function OrdersScreen() {
                             ) : null}
                           </td>
                           <td className="px-4 py-3">
-                            {customerName(catalog, order.customer_id)}
+                            <span>{customerName(catalog, order.customer_id)}</span>
+                            {order.fulfillment_type !== "counter" && customer ? (
+                              <span className="mt-0.5 block text-xs text-muted-foreground">
+                                {customer.phone}
+                                {customer.address ? ` · ${customer.address}` : ""}
+                              </span>
+                            ) : null}
                           </td>
                           <td className="px-4 py-3 text-muted-foreground">
                             {orderLines(order.order_id, orderServices)
