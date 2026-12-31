@@ -81,12 +81,32 @@ type Notice = {
 function staffNotices(catalog: Catalog, appointments: Appointment[]): Notice[] {
   return appointments
     .filter((row) => row.status === "booked")
+    .map((row) => {
+      const kind =
+        row.fulfillment_type === "pickup"
+          ? "pickup"
+          : row.fulfillment_type === "delivery"
+            ? "delivery"
+            : "drop-off";
+      return {
+        id: `staff-booked-${row.appointment_id}`,
+        title: `New ${kind} request`,
+        detail: `${row.appointment_no} · ${customerName(catalog, row.customer_id)} · ${serviceName(catalog, row.service_id)} · ${dateTime(row.scheduled_at)}`,
+        href: "/appointments",
+        linkLabel: "Open appointments",
+      };
+    });
+}
+
+function driverNotices(catalog: Catalog, appointments: Appointment[]): Notice[] {
+  return appointments
+    .filter((row) => row.status === "booked" && row.fulfillment_type === "pickup")
     .map((row) => ({
-      id: `staff-booked-${row.appointment_id}`,
-      title: "New drop-off request",
+      id: `driver-pickup-${row.appointment_id}`,
+      title: "New customer pickup request",
       detail: `${row.appointment_no} · ${customerName(catalog, row.customer_id)} · ${serviceName(catalog, row.service_id)} · ${dateTime(row.scheduled_at)}`,
-      href: "/appointments",
-      linkLabel: "Open appointments",
+      href: "/dashboard",
+      linkLabel: "View pickup queue",
     }));
 }
 
@@ -164,9 +184,11 @@ export function ShopNotices({
   const notices = (
     user.role === "customer"
       ? customerNotices(catalog, appointments, orders)
-      : canReceive
-        ? staffNotices(catalog, appointments)
-        : []
+      : user.role === "driver"
+        ? driverNotices(catalog, appointments)
+        : canReceive
+          ? staffNotices(catalog, appointments)
+          : []
   ).filter((notice) => !dismissed.includes(notice.id));
 
   if (notices.length === 0) return null;

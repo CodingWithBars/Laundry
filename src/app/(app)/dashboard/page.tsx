@@ -90,6 +90,9 @@ export default function DashboardPage() {
       order.fulfillment_type === "pickup" &&
       (order.status === "received" || order.status === "ready"),
   );
+  const bookedPickups = catalog.appointments.filter(
+    (row) => row.status === "booked" && row.fulfillment_type === "pickup",
+  );
   const deliveriesReady = rows.filter(
     (order) => order.fulfillment_type === "delivery" && order.status === "ready",
   );
@@ -157,8 +160,8 @@ export default function DashboardPage() {
         ? [
             {
               label: "Pickups waiting",
-              value: String(pickupsWaiting.length),
-              hint: "Customer pickup tickets to collect",
+              value: String(bookedPickups.length + pickupsWaiting.length),
+              hint: `${bookedPickups.length} booked · ${pickupsWaiting.length} ticketed`,
               icon: Truck,
             },
             {
@@ -491,61 +494,94 @@ export default function DashboardPage() {
               Active pickup requests and ready delivery bags with customer address &amp; phone.
             </p>
             <div className="space-y-3">
-              {driverActiveQueue.length === 0 ? (
+              {bookedPickups.length === 0 && driverActiveQueue.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No pickup or delivery tickets right now.
                 </p>
               ) : (
-                driverActiveQueue.slice(0, 6).map((order) => {
-                  const customer = customerById(catalog, order.customer_id);
-                  const nextStatus: OrderStatus =
-                    order.status === "out_for_delivery"
-                      ? "completed"
-                      : "out_for_delivery";
-                  return (
-                    <div
-                      key={order.order_id}
-                      className="rounded-xl border border-border px-3.5 py-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <Link
-                              href={`/orders?ticket=${encodeURIComponent(order.order_no)}`}
-                              className="text-sm font-medium text-primary"
-                            >
-                              {order.order_no}
-                            </Link>
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium capitalize text-foreground">
-                              {order.fulfillment_type}
-                            </span>
+                <>
+                  {bookedPickups.slice(0, 4).map((apt) => {
+                    const customer = customerById(catalog, apt.customer_id);
+                    return (
+                      <div
+                        key={`apt-${apt.appointment_id}`}
+                        className="rounded-xl border border-border px-3.5 py-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-medium text-primary">
+                                {apt.appointment_no}
+                              </span>
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                Pickup request
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs font-medium">
+                              {customer?.name ?? "Customer"}
+                              {customer?.phone ? ` · ${customer.phone}` : ""}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {customer?.address || "No address on file"} ·{" "}
+                              {dateTime(apt.scheduled_at)}
+                            </p>
                           </div>
-                          <p className="mt-1 text-xs font-medium">
-                            {customer?.name ?? "Customer"}
-                            {customer?.phone ? ` · ${customer.phone}` : ""}
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {customer?.address || "No address on file"}
-                          </p>
+                          <StatusBadge value={apt.status} />
                         </div>
-                        <StatusBadge value={order.status} />
                       </div>
-                      <div className="mt-2.5 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => void onDriverAdvance(order.order_id, nextStatus)}
-                          className="rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
-                        >
-                          {nextStatus === "completed"
-                            ? "Mark completed"
-                            : order.fulfillment_type === "pickup"
-                              ? "Start pickup"
-                              : "Start delivery"}
-                        </button>
+                    );
+                  })}
+                  {driverActiveQueue.slice(0, 6).map((order) => {
+                    const customer = customerById(catalog, order.customer_id);
+                    const nextStatus: OrderStatus =
+                      order.status === "out_for_delivery"
+                        ? "completed"
+                        : "out_for_delivery";
+                    return (
+                      <div
+                        key={order.order_id}
+                        className="rounded-xl border border-border px-3.5 py-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <Link
+                                href={`/orders?ticket=${encodeURIComponent(order.order_no)}`}
+                                className="text-sm font-medium text-primary"
+                              >
+                                {order.order_no}
+                              </Link>
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium capitalize text-foreground">
+                                {order.fulfillment_type}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs font-medium">
+                              {customer?.name ?? "Customer"}
+                              {customer?.phone ? ` · ${customer.phone}` : ""}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {customer?.address || "No address on file"}
+                            </p>
+                          </div>
+                          <StatusBadge value={order.status} />
+                        </div>
+                        <div className="mt-2.5 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => void onDriverAdvance(order.order_id, nextStatus)}
+                            className="rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+                          >
+                            {nextStatus === "completed"
+                              ? "Mark completed"
+                              : order.fulfillment_type === "pickup"
+                                ? "Start pickup"
+                                : "Start delivery"}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </>
               )}
             </div>
           </section>
