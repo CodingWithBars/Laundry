@@ -18,12 +18,41 @@ import { dateTime, peso } from "@/lib/format";
 import {
   appointmentTicket,
   currentShop,
+  customerById,
   customerName,
   serviceName,
   unitPrice,
 } from "@/lib/queries";
 import { useStore } from "@/lib/store";
-import type { Appointment } from "@/lib/types";
+import type { Appointment, FulfillmentType } from "@/lib/types";
+
+const FULFILLMENT_OPTIONS: Array<{
+  value: FulfillmentType;
+  label: string;
+  detail: string;
+}> = [
+  {
+    value: "counter",
+    label: "Shop drop-off",
+    detail: "Bring your laundry to the shop at your booked time.",
+  },
+  {
+    value: "pickup",
+    label: "Pickup",
+    detail: "Our driver picks up your laundry from your address.",
+  },
+  {
+    value: "delivery",
+    label: "Delivery",
+    detail: "Drop off at the shop; our driver delivers clean laundry back.",
+  },
+];
+
+function fulfillmentLabel(value: FulfillmentType) {
+  if (value === "pickup") return "Pickup";
+  if (value === "delivery") return "Delivery";
+  return "Drop-off";
+}
 
 export default function AppointmentsPage() {
   const {
@@ -41,12 +70,15 @@ export default function AppointmentsPage() {
   const [filterChoice, setFilterChoice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [serviceId, setServiceId] = useState(0);
+  const [fulfillment, setFulfillment] = useState<FulfillmentType>("counter");
   const [day, setDay] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [quantity, setQuantity] = useState("");
   const [notes, setNotes] = useState("");
   const [receiving, setReceiving] = useState<Appointment | null>(null);
   const [receiveQty, setReceiveQty] = useState("1");
+  const [receiveFulfillment, setReceiveFulfillment] =
+    useState<FulfillmentType>("counter");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -76,6 +108,10 @@ export default function AppointmentsPage() {
 
   if (!user) return null;
   const isCustomer = user.role === "customer";
+  const customerProfile =
+    isCustomer && user.customer_id
+      ? customerById(catalog, user.customer_id)
+      : null;
   const canReceive = ["admin", "manager", "cashier", "attendant"].includes(user.role);
   const visibleRows = visibleAppointments(
     user.role,
@@ -91,12 +127,13 @@ export default function AppointmentsPage() {
     try {
       const appointmentNo = await bookVisit({
         serviceId: serviceId || services[0]?.service_id || 0,
+        fulfillment,
         scheduledAt,
         quantity: quantity ? Number(quantity) : undefined,
         notes,
       });
       toast(
-        `${appointmentNo || "Appointment"} booked. Visit the shop at the selected drop-off time.`,
+        `${appointmentNo || "Appointment"} booked (${fulfillmentLabel(fulfillment)}).`,
       );
       setScheduledAt("");
       setQuantity("");
@@ -117,9 +154,10 @@ export default function AppointmentsPage() {
       const orderNo = await receiveVisit(
         receiving.appointment_id,
         Number(receiveQty),
+        receiveFulfillment,
       );
       toast(
-        `${receiving.appointment_no} received. Ticket ${orderNo || "created"} is on Orders with status received. Payment can be recorded now or later.`,
+        `${receiving.appointment_no} received (${fulfillmentLabel(receiveFulfillment)}). Ticket ${orderNo || "created"} is on Orders. Payment can be recorded now or later.`,
       );
       setReceiving(null);
       router.push(orderNo ? `/orders?ticket=${encodeURIComponent(orderNo)}` : "/orders");
@@ -137,8 +175,8 @@ export default function AppointmentsPage() {
         title="Appointments"
         description={
           isCustomer
-            ? "Check available services, pick a drop-off time, then visit the shop. Pay when you deliver the laundry or later."
-            : "Booked drop-offs for this shop. Receive the laundry to open a ticket. Payment can be taken now or later."
+            ? "Choose a service, select Shop drop-off, Pickup, or Delivery, and pick a time slot."
+            : "Booked drop-offs, pickups, and deliveries. Receive a booking to open a ticket."
         }
       />
 
@@ -148,7 +186,7 @@ export default function AppointmentsPage() {
           className="card-shadow mb-6 space-y-4 rounded-2xl border border-border bg-card p-6"
         >
           <div>
-            <h2 className="font-semibold">Book a drop-off</h2>
+            <h2 className="font-semibold">Book an appointment</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Available services have a current shop price. Full or past times cannot be selected.
             </p>
@@ -174,6 +212,39 @@ export default function AppointmentsPage() {
                   ))}
                 </select>
               </label>
+              <div>
+                <p className="text-sm font-medium">Fulfillment option</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  {FULFILLMENT_OPTIONS.map((option) => {
+                    const active = fulfillment === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setFulfillment(option.value)}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          active
+                            ? "border-primary bg-[color-mix(in_oklch,var(--primary)_10%,transparent)]"
+                            : "border-border bg-background hover:bg-muted/50"
+                        }`}
+                      >
+                        <p className="text-sm font-medium">{option.label}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {option.detail}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+                {fulfillment !== "counter" ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Address on file:{" "}
+                    <span className="font-medium text-foreground">
+                      {customerProfile?.address || "No address on file — add your address in Notes below"}
+                    </span>
+                  </p>
+                ) : null}
+              </div>
               <div>
                 <p className="text-sm font-medium">Day</p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -314,7 +385,8 @@ export default function AppointmentsPage() {
                 <th className="px-4 py-3 font-medium">Appointment</th>
                 {isCustomer ? null : <th className="px-4 py-3 font-medium">Customer</th>}
                 <th className="px-4 py-3 font-medium">Service</th>
-                <th className="px-4 py-3 font-medium">Drop-off</th>
+                <th className="px-4 py-3 font-medium">Fulfillment</th>
+                <th className="px-4 py-3 font-medium">Time</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium"> </th>
               </tr>
@@ -327,6 +399,11 @@ export default function AppointmentsPage() {
                     <td className="px-4 py-3">{customerName(catalog, row.customer_id)}</td>
                   )}
                   <td className="px-4 py-3">{serviceName(catalog, row.service_id)}</td>
+                  <td className="px-4 py-3">
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">
+                      {fulfillmentLabel(row.fulfillment_type)}
+                    </span>
+                  </td>
                   <td className="px-4 py-3">{dateTime(row.scheduled_at)}</td>
                   <td className="px-4 py-3">
                     <StatusBadge value={row.status} />
@@ -340,6 +417,7 @@ export default function AppointmentsPage() {
                             onClick={() => {
                               setReceiving(row);
                               setReceiveQty(String(row.quantity ?? 1));
+                              setReceiveFulfillment(row.fulfillment_type);
                               setError("");
                             }}
                             className="text-sm text-primary"
@@ -407,6 +485,20 @@ export default function AppointmentsPage() {
             onChange={(event) => setReceiveQty(event.target.value)}
             className={fieldClass}
           />
+        </label>
+        <label className="block text-sm font-medium">
+          Fulfillment
+          <select
+            value={receiveFulfillment}
+            onChange={(event) =>
+              setReceiveFulfillment(event.target.value as FulfillmentType)
+            }
+            className={fieldClass}
+          >
+            <option value="counter">Shop drop-off</option>
+            <option value="pickup">Pickup (send to Driver)</option>
+            <option value="delivery">Delivery (send to Driver)</option>
+          </select>
         </label>
       </FormDialog>
     </div>

@@ -178,6 +178,7 @@ export type Appointment = {
   shop_id: number;
   customer_id: number;
   service_id: number;
+  fulfillment_type: FulfillmentType;
   scheduled_at: string;
   quantity: number | null;
   notes: string;

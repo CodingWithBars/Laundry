@@ -1433,12 +1433,18 @@ async function assertBookableSlot(shopId: number, scheduledAt: string) {
 
 export async function bookAppointment(input: {
   serviceId: number;
+  fulfillment?: FulfillmentType;
   scheduledAt: string;
   quantity?: number;
   notes?: string;
 }) {
   const session = await requireRole(["customer"]);
   if (!session.customer_id) throw new Error("Sign in with a customer account to book.");
+
+  const fulfillment: FulfillmentType =
+    input.fulfillment && ["counter", "pickup", "delivery"].includes(input.fulfillment)
+      ? input.fulfillment
+      : "counter";
 
   const shops = await queryRows<RowDataPacket>(
     "SELECT shop_id FROM shop WHERE is_active = 1 ORDER BY shop_id LIMIT 1",
@@ -1496,14 +1502,15 @@ export async function bookAppointment(input: {
     const appointmentNo = `APT-${1000 + Number(maxRows[0]?.max_id ?? 0) + 1}`;
     const [aptResult] = await connection.query(
       `INSERT INTO appointment (
-         appointment_no, shop_id, customer_id, service_id, scheduled_at,
+         appointment_no, shop_id, customer_id, service_id, fulfillment_type, scheduled_at,
          quantity, notes, status
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'booked')`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'booked')`,
       [
         appointmentNo,
         shopId,
         session.customer_id,
         input.serviceId,
+        fulfillment,
         scheduledAt,
         quantity,
         optionalText(input.notes),
@@ -1516,7 +1523,7 @@ export async function bookAppointment(input: {
       action: "appointment.book",
       tableName: "appointment",
       rowId: aptId,
-      detail: `Booked ${appointmentNo} for ${scheduledAt}`,
+      detail: `Booked ${appointmentNo} (${fulfillment}) for ${scheduledAt}`,
     });
     await connection.commit();
   } catch (error) {
@@ -1608,6 +1615,7 @@ export async function markAppointmentNoShow(input: {
 export async function receiveAppointment(input: {
   appointmentId: number;
   quantity: number;
+  fulfillment?: FulfillmentType;
 }) {
   assertLocalMode();
   const session = await requireRole([
@@ -1622,8 +1630,11 @@ export async function receiveAppointment(input: {
   }
 
   const rows = await queryRows<RowDataPacket>(
-    `SELECT appointment_id, shop_id, customer_id, service_id, status
-     FROM appointment WHERE appointment_id = ?`,
+    `SELECT a.appointment_id, a.shop_id, a.customer_id, a.service_id, a.fulfillment_type,
+            a.scheduled_at, a.status, c.address AS customer_address
+     FROM appointment a
+     JOIN customer c ON c.customer_id = a.customer_id
+     WHERE a.appointment_id = ?`,
     [input.appointmentId],
   );
   const appointment = rows[0];
@@ -1632,6 +1643,11 @@ export async function receiveAppointment(input: {
   if (String(appointment.status) !== "booked") {
     throw new Error("This appointment is no longer waiting for drop-off.");
   }
+
+  const fulfillment: FulfillmentType =
+    input.fulfillment && ["counter", "pickup", "delivery"].includes(input.fulfillment)
+      ? input.fulfillment
+      : ((appointment.fulfillment_type || "counter") as FulfillmentType);
 
   const shops = await queryRows<RowDataPacket>(
     "SELECT shop_id, shop_code FROM shop WHERE shop_id = ? AND is_active = 1",
@@ -1679,12 +1695,13 @@ export async function receiveAppointment(input: {
          order_no, shop_id, customer_id, received_by_employee_id,
          fulfillment_type, order_date, due_at, weight_kg,
          subtotal, discount_amount, total_amount, status
-       ) VALUES (?, ?, ?, ?, 'counter', NOW(), DATE_ADD(NOW(), INTERVAL ? HOUR), ?, ?, 0, ?, 'received')`,
+       ) VALUES (?, ?, ?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL ? HOUR), ?, ?, 0, ?, 'received')`,
       [
         orderNo,
         appointment.shop_id,
         appointment.customer_id,
         session.employee_id,
+        fulfillment,
         turnaround,
         weightKg,
         subtotal,
@@ -1703,11 +1720,24 @@ export async function receiveAppointment(input: {
        VALUES (?, ?, 'received', NOW())`,
       [orderId, session.employee_id],
     );
+    if (fulfillment !== "counter") {
+      await connection.query(
+        `INSERT INTO delivery
+           (order_id, employee_id, vehicle_id, delivery_type, scheduled_at, completed_at, delivery_status, address)
+         VALUES (?, NULL, NULL, ?, ?, NULL, 'scheduled', ?)`,
+        [
+          orderId,
+          fulfillment === "pickup" ? "pickup" : "dropoff",
+          appointment.scheduled_at,
+          String(appointment.customer_address || "Shop pickup/delivery"),
+        ],
+      );
+    }
     await connection.query(
       `UPDATE appointment
-       SET status = 'arrived', order_id = ?, quantity = ?
+       SET status = 'arrived', order_id = ?, quantity = ?, fulfillment_type = ?
        WHERE appointment_id = ?`,
-      [orderId, quantity, input.appointmentId],
+      [orderId, quantity, fulfillment, input.appointmentId],
     );
     await writeAuditLog(connection, {
       userId: session.user_id,
@@ -1715,7 +1745,7 @@ export async function receiveAppointment(input: {
       action: "order.create",
       tableName: "laundry_order",
       rowId: orderId,
-      detail: `Created order ${orderNo} from appointment #${input.appointmentId}`,
+      detail: `Created ${fulfillment} order ${orderNo} from appointment #${input.appointmentId}`,
     });
     await connection.commit();
   } catch (error) {

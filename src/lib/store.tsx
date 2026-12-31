@@ -149,13 +149,18 @@ type StoreValue = {
   }) => Promise<void>;
   bookVisit: (input: {
     serviceId: number;
+    fulfillment?: FulfillmentType;
     scheduledAt: string;
     quantity?: number;
     notes?: string;
   }) => Promise<string>;
   cancelVisit: (appointmentId: number) => Promise<void>;
   markVisitNoShow: (appointmentId: number) => Promise<void>;
-  receiveVisit: (appointmentId: number, quantity: number) => Promise<string>;
+  receiveVisit: (
+    appointmentId: number,
+    quantity: number,
+    fulfillment?: FulfillmentType,
+  ) => Promise<string>;
   saveCustomer: (input: {
     customerId?: number;
     name: string;
@@ -412,8 +417,12 @@ export function StoreProvider({
       async markVisitNoShow(appointmentId) {
         await apply(await markAppointmentNoShow({ appointmentId }));
       },
-      async receiveVisit(appointmentId, quantity) {
-        const next = await receiveAppointment({ appointmentId, quantity });
+      async receiveVisit(appointmentId, quantity, fulfillment) {
+        const next = await receiveAppointment({
+          appointmentId,
+          quantity,
+          fulfillment,
+        });
         await apply(next);
         const appointment = next.appointments.find(
           (row) => row.appointment_id === appointmentId,

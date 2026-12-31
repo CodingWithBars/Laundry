@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS appointment (
   shop_id INT UNSIGNED NOT NULL,
   customer_id INT UNSIGNED NOT NULL,
   service_id INT UNSIGNED NOT NULL,
+  fulfillment_type ENUM('counter', 'pickup', 'delivery') NOT NULL DEFAULT 'counter',
   scheduled_at DATETIME NOT NULL,
   quantity DECIMAL(10,2) NULL,
   notes VARCHAR(255) NULL,

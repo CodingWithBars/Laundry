@@ -5,6 +5,10 @@
 USE laundry_shop;
 SET NAMES utf8mb4;
 
+-- 0. Ensure appointment table has fulfillment_type for customer pickup/delivery bookings
+ALTER TABLE appointment
+  ADD COLUMN IF NOT EXISTS fulfillment_type ENUM('counter', 'pickup', 'delivery') NOT NULL DEFAULT 'counter' AFTER service_id;
+
 -- 1. Align role_permission with app RBAC
 INSERT IGNORE INTO role_permission (role_id, permission_id) VALUES
   (2, 17), -- manager: user.manage
